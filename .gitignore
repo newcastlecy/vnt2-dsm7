@@ -1,0 +1,5 @@
+build/
+dist/
+*.spk
+.DS_Store
+__pycache__/

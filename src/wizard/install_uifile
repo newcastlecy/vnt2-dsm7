@@ -1,0 +1,232 @@
+[
+ {
+  "step_title": "一、组网（VNT2 支持多个服务端）",
+  "items": [
+   {
+    "desc": "组网编号相当于旧版客户端的 token：要互通的设备必须填同一个编号，例如 <code>new3dp2026g0</code>。"
+   },
+   {
+    "type": "textfield",
+    "subitems": [
+     {
+      "key": "wizard_network_code",
+      "desc": "组网编号（network_code / 旧称 token）",
+      "defaultValue": "",
+      "emptyText": "new3dp2026g0",
+      "width": "400",
+      "validator": {
+       "allowBlank": false,
+       "regex": {
+        "expr": "/^[A-Za-z0-9_.-]{1,64}$/",
+        "errorText": "只能包含字母、数字、下划线、点或短横线（1-64 位）"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "type": "textfield",
+    "desc": "服务端地址：<b>可以填多个</b>，用逗号或分号分隔（中英文符号都认），vnt2 会在多个服务端之间自动切换（旧版只有单个 server_address）。协议前缀可写 <code>tcp://</code>、<code>quic://</code>、<code>wss://</code>，不写默认 tcp。<br>直接粘贴 <code>server = [...]</code> 那种带引号的整段也行，引号会被自动去掉。",
+    "subitems": [
+     {
+      "key": "wizard_server",
+      "desc": "服务端地址（server，多个用逗号分隔）",
+      "defaultValue": "tcp://vnt2.rustvnt.com:29872",
+      "emptyText": "tcp://vnt2.rustvnt.com:29872,quic://vnt2.rustvnt.com:29872",
+      "width": "600",
+      "validator": {
+       "allowBlank": false,
+       "regex": {
+        "expr": "/^[A-Za-z0-9_.:\\/\\[\\],;，；、 \"'“”()-]{3,600}$/",
+        "errorText": "请输入合法地址，多个地址用逗号分隔"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "type": "password",
+    "desc": "组网密码（对应旧版 password）：设置后节点之间端到端加密（ChaCha20-Poly1305），服务端无法解密。留空表示不加密。",
+    "subitems": [
+     {
+      "key": "wizard_password",
+      "desc": "组网密码",
+      "defaultValue": "",
+      "width": "400",
+      "validator": {
+       "allowBlank": true
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "step_title": "二、设备与虚拟网卡",
+  "items": [
+   {
+    "type": "textfield",
+    "desc": "<b>注意：如果第 1 步填了多个服务端，下面的「虚拟 IP」必须填</b>（vnt2 的硬性要求，例如 10.26.0.2）。<br>以下都可以留空：设备名用 NAS 主机名，只填一个服务端时虚拟 IP 可留空由服务端分配，MTU 用默认 1400。",
+    "subitems": [
+     {
+      "key": "wizard_device_name",
+      "desc": "设备名称（name）",
+      "defaultValue": "",
+      "emptyText": "my-nas",
+      "width": "400"
+     }
+    ]
+   },
+   {
+    "type": "textfield",
+    "subitems": [
+     {
+      "key": "wizard_ip",
+      "desc": "固定虚拟 IP（ip）",
+      "defaultValue": "",
+      "emptyText": "10.26.0.2/24",
+      "width": "300",
+      "validator": {
+       "allowBlank": true,
+       "regex": {
+        "expr": "/^$|^([0-9]{1,3}\\.){3}[0-9]{1,3}(\\/[0-9]{1,2})?$/",
+        "errorText": "格式：10.26.0.2 或 10.26.0.2/24"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "type": "textfield",
+    "subitems": [
+     {
+      "key": "wizard_mtu",
+      "desc": "MTU（默认 1400，链路差可调小）",
+      "defaultValue": "1400",
+      "width": "150",
+      "validator": {
+       "allowBlank": true,
+       "regex": {
+        "expr": "/^$|^[0-9]{3,5}$/",
+        "errorText": "MTU 应为数字，例如 1400"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "type": "singleselect",
+    "desc": "<b>虚拟网卡模式（device_mode）</b><br>tun 需要执行一次 root 授权（见最后一步），能拿到 10.26.x.x 虚拟地址；no 不需要 root，但其他节点不能直接访问本机内网地址。",
+    "subitems": [
+     {
+      "key": "wizard_mode_tun",
+      "desc": "tun：三层虚拟网卡（推荐）",
+      "defaultValue": true
+     },
+     {
+      "key": "wizard_mode_no",
+      "desc": "no：不建网卡，仅中转 / 端口映射",
+      "defaultValue": false
+     }
+    ]
+   },
+   {
+    "type": "singleselect",
+    "desc": "<b>服务端证书校验（cert_mode）</b><br>skip 跳过校验（默认，兼容自签证书）；standard 用系统证书校验，适合有正式证书的自建服务端。",
+    "subitems": [
+     {
+      "key": "wizard_cert_skip",
+      "desc": "skip：跳过校验",
+      "defaultValue": true
+     },
+     {
+      "key": "wizard_cert_standard",
+      "desc": "standard：系统证书校验",
+      "defaultValue": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "step_title": "三、STUN 与点对网（可全部留空）",
+  "items": [
+   {
+    "type": "textfield",
+    "desc": "STUN 服务器（对应旧版 stun_server）：用于 P2P 打洞，多个用逗号分隔；留空使用程序内置默认值。",
+    "subitems": [
+     {
+      "key": "wizard_stun",
+      "desc": "STUN 服务器（逗号分隔）",
+      "defaultValue": "",
+      "emptyText": "stun.chat.bilibili.com,stun.nextcloud.com:443",
+      "width": "600"
+     }
+    ]
+   },
+   {
+    "type": "textfield",
+    "desc": "点对网：<b>入栈</b>（旧版 in_ips）表示「把哪些网段的流量送到哪个虚拟 IP」，格式 <code>网段,虚拟IP</code>；多个条目请用<b>分号</b>分隔，因为条目内部本身含逗号。例：<code>192.168.1.0/24,10.26.0.2</code>",
+    "subitems": [
+     {
+      "key": "wizard_input",
+      "desc": "入栈网段（input）",
+      "defaultValue": "",
+      "emptyText": "192.168.1.0/24,10.26.0.2",
+      "width": "600"
+     }
+    ]
+   },
+   {
+    "type": "textfield",
+    "desc": "点对网：<b>出栈</b>（旧版 out_ips）表示「允许其他节点通过本机访问哪些局域网网段」，多个用分号分隔。例：<code>192.168.1.0/24</code>；放开全部填 <code>0.0.0.0/0</code>。",
+    "subitems": [
+     {
+      "key": "wizard_output",
+      "desc": "出栈网段（output）",
+      "defaultValue": "",
+      "emptyText": "192.168.1.0/24",
+      "width": "600"
+     }
+    ]
+   },
+   {
+    "type": "singleselect",
+    "desc": "<b>压缩（compress）</b><br>开启后对传输数据做 LZ4 压缩，弱网/高延迟链路更省流量、速度更快；CPU 占用略增。旧版客户端里的 compress 就是这个。",
+    "subitems": [
+     {
+      "key": "wizard_compress_off",
+      "desc": "不压缩（默认）",
+      "defaultValue": true
+     },
+     {
+      "key": "wizard_compress_on",
+      "desc": "开启压缩"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "step_title": "四、最后一步：root 授权（一次性，约半分钟）",
+  "items": [
+   {
+    "desc": "DSM 7 不允许第三方套件带 root 权限，所以安装完成后需要你做一次 root 授权，用来创建 <code>/dev/net/tun</code> 并给 <code>vnt2_cli</code> 授予网络能力。<b>只需做一次</b>，之后开机自动恢复。第二步里如果选了 <b>no</b> 网卡模式，可以跳过这一步。"
+   },
+   {
+    "desc": "操作：控制面板 → 任务计划 → 新增 → 触发的任务 → 开机任务 → 用户选 <b>root</b> → 任务设置里粘贴下面的命令 → 确定；然后在任务列表里选中它点一下<b>运行</b>。套件会自动启动并恢复开机自启。"
+   },
+   {
+    "type": "textfield",
+    "subitems": [
+     {
+      "key": "vnt2_fix_command",
+      "desc": "粘贴这条命令（不会被保存）",
+      "defaultValue": "/bin/sh /var/packages/vnt2/target/bin/vnt2-fix.sh boot",
+      "width": "560"
+     }
+    ]
+   }
+  ]
+ }
+]

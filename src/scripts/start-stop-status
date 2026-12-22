@@ -1,0 +1,229 @@
+#!/bin/sh
+#-------------------------------------------------------------------------------
+# VNT2 服务控制脚本（DSM 7 / apollolake）
+#
+# 服务进程是 vnt2_web：它既是配置页面（Web UI + API），也会按配置启动隧道，
+# 因此套件只需一个进程。创建 tun 网卡需要 CAP_NET_ADMIN，而 DSM 7 不允许
+# 第三方套件以 root 安装，故采用「包用户 + sudo」：vnt2-fix.sh（root，一次性）
+# 写入 /etc/sudoers.d/vnt2，允许包用户以 root 运行 vnt2_web / vnt2_cli。
+#
+# 访问地址：http://<NAS地址>:19090/?token=<令牌>
+#   令牌存在 ${PKGVAR}/web_token；桌面图标页会自动带上。
+#
+#   start-stop-status start|stop|status|log
+#-------------------------------------------------------------------------------
+
+PKGNAME="vnt2"
+PKGDEST="${SYNOPKG_PKGDEST:-/var/packages/${PKGNAME}/target}"
+PKGVAR="${SYNOPKG_PKGVAR:-/var/packages/${PKGNAME}/var}"
+BIN="${PKGDEST}/bin/vnt2_web"
+CONF="${PKGVAR}/vnt_config/config.toml"
+CONFREL="vnt_config/config.toml"
+EXAMPLE="${PKGDEST}/share/config.toml"
+LOG="${PKGVAR}/vnt2.log"
+PIDF="${PKGVAR}/vnt2.pid"
+MODEF="${PKGVAR}/run_mode"
+TOKENF="${PKGVAR}/web_token"
+PROCNAME="vnt2_web"
+PORT="19090"
+LOG_MAX=2097152
+
+log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >> "${LOG}"; }
+
+rotate_log() {
+    [ -f "${LOG}" ] || return 0
+    size=$(wc -c < "${LOG}" 2>/dev/null | tr -d ' ')
+    if [ -n "${size}" ] && [ "${size}" -gt "${LOG_MAX}" ]; then
+        mv -f "${LOG}" "${LOG}.1" 2>/dev/null
+        : > "${LOG}"
+    fi
+}
+
+running() {
+    [ -r "${PIDF}" ] || return 1
+    pid=$(cat "${PIDF}" 2>/dev/null)
+    [ -n "${pid}" ] || return 1
+    kill -0 "${pid}" 2>/dev/null || return 1
+    return 0
+}
+
+# 设备模式为 no 时不需要虚拟网卡
+need_tun() {
+    [ -f "${CONF}" ] || return 0
+    grep -Eq '^[[:space:]]*device_mode[[:space:]]*=[[:space:]]*"no"' "${CONF}" && return 1
+    return 0
+}
+
+sudo_ok() {
+    command -v sudo >/dev/null 2>&1 || return 1
+    sudo -n -l "${BIN}" >/dev/null 2>&1 || return 1
+    return 0
+}
+
+caps_ok() {
+    GETCAP=$(command -v getcap 2>/dev/null || echo /usr/sbin/getcap)
+    [ -x "${GETCAP}" ] || return 1
+    "${GETCAP}" "${BIN}" 2>/dev/null | grep -q cap_net_admin
+}
+
+# 找真正的服务进程：comm 所有人可读，root 身份的进程也能识别
+find_pid() {
+    for d in /proc/[0-9]*; do
+        [ -r "${d}/comm" ] || continue
+        [ "$(cat "${d}/comm" 2>/dev/null)" = "${PROCNAME}" ] || continue
+        echo "${d#/proc/}"
+        return 0
+    done
+    return 1
+}
+
+ensure_token() {
+    if [ -s "${TOKENF}" ]; then
+        cat "${TOKENF}"
+        return 0
+    fi
+    tok=$(head -c 16 /dev/urandom 2>/dev/null | od -An -tx1 | tr -d ' \n')
+    [ -n "${tok}" ] || tok="vnt2$(date +%s)"
+    ( umask 077; printf '%s' "${tok}" > "${TOKENF}" ) 2>/dev/null
+    echo "${tok}"
+}
+
+start() {
+    if running || find_pid >/dev/null; then
+        echo "${PKGNAME} is already running"
+        exit 0
+    fi
+
+    mkdir -p "${PKGVAR}" 2>/dev/null
+    : >> "${LOG}" 2>/dev/null
+    rotate_log
+
+    if [ ! -x "${BIN}" ]; then
+        log "错误：找不到可执行文件 ${BIN}"
+        exit 1
+    fi
+
+    mkdir -p "$(dirname "${CONF}")" 2>/dev/null
+    if [ ! -f "${CONF}" ]; then
+        if [ -f "${PKGVAR}/config.toml" ]; then
+            cp -f "${PKGVAR}/config.toml" "${CONF}" 2>/dev/null
+        else
+            log "警告：缺少 ${CONF}，使用默认模板"
+            cp -f "${EXAMPLE}" "${CONF}" 2>/dev/null
+        fi
+        chmod 600 "${CONF}" 2>/dev/null
+    fi
+
+    if need_tun; then
+        if [ ! -c /dev/net/tun ]; then
+            log "错误：/dev/net/tun 不存在。请用 root 执行一次：/bin/sh ${PKGDEST}/bin/vnt2-fix.sh boot（建议加到任务计划 → 开机任务）"
+            echo "${PKGNAME} 启动失败：缺少 /dev/net/tun，详见 ${LOG}" >&2
+            exit 1
+        fi
+        if sudo_ok; then
+            mode="root"
+        elif caps_ok; then
+            mode="user"
+        else
+            log "错误：既没有 sudo 提权规则，vnt2_web 也没有 CAP_NET_ADMIN。请用 root 执行一次：/bin/sh ${PKGDEST}/bin/vnt2-fix.sh boot"
+            echo "${PKGNAME} 启动失败：缺少网络权限，详见 ${LOG}" >&2
+            exit 1
+        fi
+    else
+        mode="user"
+    fi
+
+    if grep -Eq '^[[:space:]]*network_code[[:space:]]*=[[:space:]]*"000000"' "${CONF}"; then
+        log "警告：network_code 仍是默认值 000000，请到配置页面修改"
+    fi
+
+    TOKEN=$(ensure_token)
+    log "启动 ${BIN} --addr 0.0.0.0:${PORT} --conf ${CONF}（方式：${mode}，当前用户 $(id -un 2>/dev/null)）"
+    rm -f "${PIDF}"
+    echo "${mode}" > "${MODEF}" 2>/dev/null
+    cd "${PKGVAR}" || exit 1
+    if [ "${mode}" = "root" ]; then
+        nohup sudo -n "${BIN}" --addr "0.0.0.0:${PORT}" --conf "${CONFREL}" --token "${TOKEN}" >> "${LOG}" 2>&1 &
+    else
+        nohup "${BIN}" --addr "0.0.0.0:${PORT}" --conf "${CONFREL}" --token "${TOKEN}" >> "${LOG}" 2>&1 &
+    fi
+
+    i=0
+    pid=""
+    while [ "${i}" -lt 8 ]; do
+        sleep 1
+        pid=$(find_pid) && break
+        pid=""
+        i=$((i + 1))
+    done
+
+    if [ -z "${pid}" ]; then
+        log "错误：进程在启动后立即退出"
+        tail -n 20 "${LOG}" >&2
+        rm -f "${PIDF}"
+        echo "${PKGNAME} 启动失败，详见 ${LOG}" >&2
+        exit 1
+    fi
+
+    echo "${pid}" > "${PIDF}"
+    log "启动完成，PID ${pid}（方式：${mode}），配置页面端口 ${PORT}"
+    exit 0
+}
+
+stop() {
+    pid=""
+    running && pid=$(cat "${PIDF}" 2>/dev/null)
+    [ -n "${pid}" ] || pid=$(find_pid)
+    if [ -z "${pid}" ]; then
+        rm -f "${PIDF}"
+        echo "${PKGNAME} is not running"
+        exit 0
+    fi
+    mode="user"
+    [ -r "${MODEF}" ] && mode=$(cat "${MODEF}" 2>/dev/null)
+    log "停止进程 ${pid}（方式：${mode}）"
+    if [ "${mode}" = "root" ]; then
+        sudo -n /bin/kill -TERM "${pid}" 2>/dev/null
+    else
+        kill -TERM "${pid}" 2>/dev/null
+    fi
+    i=0
+    while [ "${i}" -lt 15 ]; do
+        kill -0 "${pid}" 2>/dev/null || break
+        i=$((i + 1))
+        sleep 1
+    done
+    if kill -0 "${pid}" 2>/dev/null; then
+        if [ "${mode}" = "root" ]; then
+            sudo -n /bin/kill -KILL "${pid}" 2>/dev/null
+        else
+            kill -KILL "${pid}" 2>/dev/null
+        fi
+    fi
+    rm -f "${PIDF}"
+    log "已停止"
+    exit 0
+}
+
+status() {
+    if running || find_pid >/dev/null; then
+        echo "${PKGNAME} is running"
+        exit 0
+    fi
+    echo "${PKGNAME} is not running"
+    exit 3
+}
+
+case "$1" in
+    start)  start ;;
+    stop)   stop ;;
+    status) status ;;
+    log)
+        [ -f "${LOG}" ] && tail -n 100 "${LOG}"
+        exit 0
+        ;;
+    *)
+        echo "usage: $0 {start|stop|status|log}"
+        exit 1
+        ;;
+esac

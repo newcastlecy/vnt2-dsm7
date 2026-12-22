@@ -1,0 +1,231 @@
+#!/bin/sh
+#-------------------------------------------------------------------------------
+# vnt2 安装/卸载脚本（spksrc 风格：由 scripts/preinst、postinst 等包装脚本
+# source 本文件后以动作名调用）
+#
+# 权限模型：整套安装脚本与服务都跑在包用户 sc-vnt2 下（DSM 7 会拒绝任何
+# 带 root 的套件，包括 ctrl-script）。唯一需要 root 的动作是给 vnt2_cli
+# 授予网络能力并创建 /dev/net/tun，由管理员执行一次：
+#   /bin/sh /var/packages/vnt2/target/bin/vnt2-fix.sh boot
+#
+# 配置字段对应旧版客户端（v1）：
+#   token          -> network_code
+#   name           -> device_name
+#   server_address -> server[]      （vnt2 支持多个）
+#   stun_server    -> udp_stun[] / tcp_stun[]
+#   in_ips         -> input[]
+#   out_ips        -> output[]
+#   tcp: true      -> 地址前缀 tcp://
+#-------------------------------------------------------------------------------
+
+PKGNAME="vnt2"
+PKGDEST="${SYNOPKG_PKGDEST:-/var/packages/${PKGNAME}/target}"
+PKGVAR="${SYNOPKG_PKGVAR:-/var/packages/${PKGNAME}/var}"
+CONF="${PKGVAR}/vnt_config/config.toml"
+LOG="${PKGVAR}/vnt2.log"
+FIX="${PKGDEST}/bin/vnt2-fix.sh"
+
+log() { echo "$(date '+%Y/%m/%d %H:%M:%S')  $*"; }
+
+# 去掉可能破坏 TOML 的字符（双引号、反斜杠、回车）
+sanitize() { printf '%s' "$1" | tr -d '"\\' | sed -e "s/['“”]//g" | tr -d '\r\n'; }
+
+is_true() { [ "$1" = "true" ] || [ "$1" = "yes" ] || [ "$1" = "1" ]; }
+
+# 把文本切成若干条目后拼成 TOML 数组内容（不带方括号）
+#   $1 原始文本   $2 分隔符集合（tr 用）   $3 缺省单条（为空时使用）
+toml_items() {
+    raw="$(sanitize "$1" | sed -e 's/，/,/g' -e 's/；/;/g' -e 's/、/,/g' -e 's/＊/*/g')"
+    seps="$2"
+    [ -n "$raw" ] || raw="$3"
+    items="$(printf '%s' "$raw" | tr "$seps" '\n\n\n\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -v '^$')"
+    acc=""
+    for i in $items; do
+        acc="${acc}\"${i}\", "
+    done
+    printf '%s' "${acc%, }"
+}
+
+write_config() {
+    nc="$(sanitize "${wizard_network_code}")"
+    pw="$(sanitize "${wizard_password}")"
+    dn="$(sanitize "${wizard_device_name}")"
+    ip="$(sanitize "${wizard_ip}")"
+    mtu="$(sanitize "${wizard_mtu}")"
+
+    [ -n "${nc}" ] || nc="000000"
+    servers="$(toml_items "${wizard_server}" ',;' 'tcp://vnt2.rustvnt.com:29872')"
+    stun="$(toml_items "${wizard_stun}" ',;' '')"
+    input="$(toml_items "${wizard_input}" ';' '')"
+    output="$(toml_items "${wizard_output}" ';' '')"
+
+    mode="tun"
+    is_true "${wizard_mode_no}" && mode="no"
+
+    cert="skip"
+    is_true "${wizard_cert_standard}" && cert="standard"
+
+    compress="false"
+    is_true "${wizard_compress_on}" && compress="true"
+
+    if [ -z "${ip}" ] && [ "$(printf '%s' "${servers}" | grep -o '\"' | wc -l)" -gt 2 ]; then
+        log "警告：配置了多个服务端但没填虚拟 IP，vnt2 会拒绝启动（报「配置多个服务器时必须指定虚拟 IP」）"
+    fi
+
+    case "${mtu}" in
+        ''|*[!0-9]*) mtu=1400 ;;
+    esac
+
+    {
+        echo "# ============================================================"
+        echo "# VNT2 配置文件 —— 由套件安装向导生成"
+        echo "# 键名与旧版客户端对照："
+        echo "#   token -> network_code    name -> device_name"
+        echo "#   server_address -> server（支持多个）"
+        echo "#   stun_server -> udp_stun / tcp_stun"
+        echo "#   in_ips -> input          out_ips -> output"
+        echo "# 修改后请在「套件中心」停止再启动 VNT2 生效"
+        echo "# 参数全集：${PKGDEST}/bin/vnt2_cli --conf-example"
+        echo "# ============================================================"
+        echo ""
+        echo "# 组网编号（同编号的设备在同一虚拟网络）"
+        echo "network_code = \"${nc}\""
+        echo ""
+        echo "# 服务端地址，可填多个，程序会自动择一/切换"
+        echo "server = [${servers}]"
+        [ -n "${pw}" ] && {
+            echo ""
+            echo "# 组网密码：节点间端到端加密，服务端无法解密"
+            echo "password = \"${pw}\""
+        }
+        [ -n "${dn}" ] && {
+            echo ""
+            echo "# 设备名称"
+            echo "device_name = \"${dn}\""
+        }
+        [ -n "${ip}" ] && {
+            echo ""
+            echo "# 固定虚拟 IP（留空由服务端分配）"
+            echo "ip = \"${ip}\""
+        }
+        echo ""
+        echo "# 虚拟网卡模式：tun（三层，需要 root 授权）/ no（无网卡）/ tap（二层）"
+        echo "device_mode = \"${mode}\""
+        echo ""
+        echo "# 服务端证书校验：skip（跳过）/ standard（系统 CA）/ finger:<指纹>"
+        echo "cert_mode = \"${cert}\""
+        echo ""
+        echo "mtu = ${mtu}"
+        [ -n "${stun}" ] && {
+            echo ""
+            echo "udp_stun = [${stun}]"
+            echo "tcp_stun = [${stun}]"
+        }
+        [ -n "${input}" ] && {
+            echo ""
+            echo "# 点对网入栈：网段,目标虚拟IP"
+            echo "input = [${input}]"
+        }
+        [ -n "${output}" ] && {
+            echo ""
+            echo "# 点对网出栈：允许其他节点访问的本机网段"
+            echo "output = [${output}]"
+        }
+        echo ""
+        echo "# 传输压缩（旧版 compress）"
+        echo "compress = ${compress}"
+        echo ""
+        echo "# 下面这些按需打开"
+        echo "# rtx = true          # QUIC 优化传输"
+        echo "# fec = true          # 前向纠错"
+        echo "# no_nat = true       # 关闭内置 NAT，改用系统 ip_forward + iptables"
+        echo "# port_mapping = [\"tcp://0.0.0.0:5000-10.26.0.3-10.26.0.3:5000\"]"
+    } > "${CONF}"
+}
+
+# 把访问令牌注入桌面页面（包用户即可完成，无需 root）
+prepare_ui() {
+    ui="${SYNOPKG_PKGDEST}/ui/index.html"
+    tf="${SYNOPKG_PKGVAR}/web_token"
+    [ -f "${ui}" ] || return 0
+    if [ ! -s "${tf}" ]; then
+        tok=$(head -c 16 /dev/urandom 2>/dev/null | od -An -tx1 | tr -d ' \n')
+        [ -n "${tok}" ] || tok="vnt2$(date +%s)"
+        ( umask 077; printf '%s' "${tok}" > "${tf}" ) 2>/dev/null
+    fi
+    tok=$(cat "${tf}" 2>/dev/null)
+    if [ -z "${tok}" ]; then
+        log "警告：读不到 ${tf}，桌面页面暂未注入令牌（用 root 执行一次 vnt2-fix.sh boot 即可）"
+        return 0
+    fi
+    if grep -q '__TOKEN__\|__PORT__' "${ui}" 2>/dev/null; then
+        sed -i "s/__TOKEN__/${tok}/g; s/__PORT__/19090/g" "${ui}" 2>/dev/null
+        log "已把访问令牌写入桌面页面"
+    fi
+    chmod 644 "${ui}" 2>/dev/null
+}
+
+prepare_var() {
+    mkdir -p "${PKGVAR}" "$(dirname "${CONF}")" 2>/dev/null
+    chmod 700 "${PKGVAR}" 2>/dev/null
+    [ -f "${CONF}" ] && chmod 600 "${CONF}" 2>/dev/null
+    [ -f "${LOG}" ] && chmod 600 "${LOG}" 2>/dev/null
+}
+
+hint() {
+    if grep -Eq '^[[:space:]]*device_mode[[:space:]]*=[[:space:]]*"no"' "${CONF}" 2>/dev/null; then
+        log "当前为 no 网卡模式，不需要 root 授权；到套件中心启动 VNT2 即可"
+        return 0
+    fi
+    log "还需一步 root 授权（每台机器只需一次）："
+    log "  控制面板 → 任务计划 → 新增 → 触发的任务 → 开机"
+    log "  用户：root    命令：/bin/sh ${FIX} boot"
+    log "  保存后选中该任务点「运行」，套件会自动启动并恢复开机自启"
+}
+
+postinst() {
+    log "postinst: 初始化 VNT2 运行目录"
+    mkdir -p "$(dirname "${CONF}")" 2>/dev/null
+    if [ -n "${wizard_network_code}" ]; then
+        log "根据向导生成配置文件 ${CONF}"
+        write_config
+    elif [ ! -f "${CONF}" ] && [ -f "${PKGVAR}/config.toml" ]; then
+        # 从旧版本（配置在 var/config.toml）升级：迁移过来，绝不覆盖成默认值
+        log "迁移旧配置 ${PKGVAR}/config.toml -> ${CONF}"
+        cp -f "${PKGVAR}/config.toml" "${CONF}"
+        chmod 600 "${CONF}" 2>/dev/null
+    elif [ ! -f "${CONF}" ]; then
+        log "没有旧配置，写入默认模板 ${CONF}"
+        cp -f "${EXAMPLE}" "${CONF}" 2>/dev/null
+        chmod 600 "${CONF}" 2>/dev/null
+    else
+        log "已有配置文件 ${CONF}，保留不覆盖"
+    fi
+    : > "${LOG}" 2>/dev/null
+    prepare_var
+    prepare_ui
+    log "安装完成"
+    hint
+}
+
+preinst() { log "preinst: 检查运行环境"; }
+preuninst() { log "preuninst: 准备卸载"; }
+postuninst() {
+    log "postuninst: 清理残留"
+    rm -f "${PKGVAR}/vnt2.pid"
+    # 文件能力与 rc.d 钩子随套件卸载失效；钩子可手动删除：
+    #   rm -f /usr/local/etc/rc.d/vnt2-bootup.sh
+}
+preupgrade() { log "preupgrade: 升级前保留现有配置"; }
+postupgrade() {
+    log "postupgrade: 升级完成（二进制已更新，需要重新执行一次 root 授权）"
+    mkdir -p "$(dirname "${CONF}")" 2>/dev/null
+    if [ ! -f "${CONF}" ] && [ -f "${PKGVAR}/config.toml" ]; then
+        log "迁移旧配置 ${PKGVAR}/config.toml -> ${CONF}"
+        cp -f "${PKGVAR}/config.toml" "${CONF}"
+        chmod 600 "${CONF}" 2>/dev/null
+    fi
+    prepare_var
+    prepare_ui
+    hint
+}

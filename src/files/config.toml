@@ -1,0 +1,50 @@
+# ============================================================
+# VNT2 默认配置（安装向导未提供值或手动恢复时使用）
+# 旧版客户端字段对照：
+#   token -> network_code     name -> device_name
+#   server_address -> server（可多个）
+#   stun_server -> udp_stun / tcp_stun
+#   in_ips -> input           out_ips -> output
+# 参数全集：/var/packages/vnt2/target/bin/vnt2_cli --conf-example
+# ============================================================
+
+# 组网编号（旧称 token）：同编号设备在同一虚拟网络（必填）
+network_code = "000000"
+
+# 服务端地址，可填多个；支持 tcp:// quic:// wss://，不写默认 tcp
+server = ["tcp://vnt2.rustvnt.com:29872"]
+
+# 组网密码（可选，节点间端到端加密）
+# password = ""
+
+# 设备名称（可选，默认 NAS 主机名）
+# device_name = "ds218plus"
+
+# 固定虚拟 IP（可选，留空由服务端分配）
+# ip = "10.26.0.2/24"
+
+# 虚拟网卡模式：tun（三层，需 root 授权）/ no（无网卡）/ tap（二层）
+device_mode = "tun"
+
+# 服务端证书校验：skip / standard / finger:<指纹>
+cert_mode = "skip"
+
+# MTU
+mtu = 1400
+
+# STUN 服务器（可选，留空用内置默认）
+# udp_stun = ["stun.chat.bilibili.com"]
+# tcp_stun = ["stun.nextcloud.com:443"]
+
+# 点对网入栈：网段,目标虚拟IP
+# input = ["192.168.1.0/24,10.26.0.2"]
+
+# 点对网出栈：允许其他节点访问的本机网段
+# output = ["192.168.1.0/24"]
+
+# 其他常用开关
+# rtx = true
+# compress = true
+# fec = true
+# no_nat = true
+# port_mapping = ["tcp://0.0.0.0:5000-10.26.0.3-10.26.0.3:5000"]

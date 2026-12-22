@@ -1,0 +1,4 @@
+#!/bin/sh
+# 由 DSM 调用（spksrc 风格包装脚本）
+. "$(dirname "$0")/installer"
+postinst

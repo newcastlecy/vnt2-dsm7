@@ -1,0 +1,20 @@
+{
+    "Main.js": {
+        "SYNO.SDS.VNT2.Instance": {
+            "type": "app",
+            "version": "2.0.13",
+            "desc": "VNT2 虚拟局域网客户端",
+            "icon": "images/icon_{0}.png",
+            "title": "VNT2",
+            "allowMultiInstance": false,
+            "appWindow": "SYNO.SDS.VNT2.Main",
+            "depend": []
+        },
+        "SYNO.SDS.VNT2.Main": {
+            "type": "lib",
+            "title": "VNT2",
+            "icon": "images/icon_{0}.png",
+            "depend": []
+        }
+    }
+}

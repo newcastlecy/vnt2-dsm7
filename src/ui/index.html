@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VNT2 客户端</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;padding:22px;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+       background:linear-gradient(135deg,#6f5bd4 0%,#5b7de0 55%,#57b0d8 100%);min-height:100vh;color:#22303f}
+  .card{background:#fff;border-radius:18px;box-shadow:0 10px 30px rgba(30,40,90,.18);padding:26px 30px;margin:0 auto 22px;max-width:1180px}
+  h1{margin:0 0 18px;font-size:34px;letter-spacing:.5px}
+  .status{font-size:17px;font-weight:700;margin:6px 0 20px}
+  .ok{color:#18a058}.bad{color:#e04b4b}.dim{color:#9aa6b6;font-weight:400}
+  .btns{display:flex;flex-wrap:wrap;gap:12px}
+  button{font-family:inherit;border:0;border-radius:10px;color:#fff;font-size:15px;padding:12px 22px;cursor:pointer;transition:.15s;box-shadow:0 3px 10px rgba(30,40,90,.15)}
+  button:hover{filter:brightness(1.06);transform:translateY(-1px)}
+  button:disabled{opacity:.45;cursor:not-allowed;transform:none}
+  .b-stop{background:#e04b4b}.b-start{background:#22a06b}.b-info{background:#f5a524}
+  .b-peer{background:#3aa6e0}.b-route{background:#e79a4b}.b-log{background:#2f8f83}
+  .b-save{background:linear-gradient(90deg,#f5736b,#f7b64b);padding:10px 20px;font-size:14px}
+  h2{margin:0 0 14px;font-size:24px}
+  .row{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+  textarea{width:100%;height:420px;margin-top:14px;padding:16px;border:1px solid #e2e8f0;border-radius:12px;
+           font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.55;
+           color:#243043;background:#fbfcfe;resize:vertical}
+  .tip{margin-top:10px;font-size:13px;color:#7b8798}
+  .mask{position:fixed;inset:0;background:rgba(20,28,48,.55);display:none;align-items:center;justify-content:center;padding:24px;z-index:9}
+  .mask.on{display:flex}
+  .modal{background:#fff;border-radius:16px;max-width:1180px;width:100%;max-height:88vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(10,20,50,.35)}
+  .modal h3{margin:0;padding:22px 26px 6px;font-size:26px}
+  .modal .body{padding:10px 26px 18px;overflow:auto}
+  pre{margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-all}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{border-bottom:1px solid #eef2f7;padding:7px 8px;text-align:left;white-space:nowrap}
+  th{color:#5b6b82;font-weight:600;background:#f8fafc}
+  tr:hover td{background:#f6f9ff}
+  .modal .foot{padding:14px 26px 22px;display:flex;gap:12px}
+  .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:rgba(30,40,60,.9);color:#fff;
+         padding:10px 18px;border-radius:10px;font-size:14px;opacity:0;transition:.25s;pointer-events:none}
+  .toast.on{opacity:1}
+  .netbar{display:none;margin:18px auto 0;max-width:1100px;background:#fff4e5;border:1px solid #ffd8a8;color:#7a4a00;
+          border-radius:12px;padding:14px 18px;font-size:14px;line-height:1.7}
+  .netbar a{color:#0b6cff}</style>
+</head>
+<body>
+
+<div id="netbar" class="netbar"></div>
+
+<div class="card">
+  <h1>VNT2 客户端</h1>
+  <div class="status">状态：<span id="st" class="dim">读取中…</span> <span id="stx" class="dim"></span></div>
+  <div class="btns">
+    <button class="b-stop" id="btnStop">停止</button>
+    <button class="b-start" id="btnStart">启动</button>
+    <button class="b-info" id="btnInfo">本机信息</button>
+    <button class="b-peer" id="btnPeer">设备列表</button>
+    <button class="b-route" id="btnRoute">路由信息</button>
+    <button class="b-log" id="btnLog">运行日志</button>
+  </div>
+</div>
+
+<div class="card">
+  <div class="row">
+    <h2>配置文件 (config.toml)</h2>
+    <button class="b-save" id="btnSave">保存并应用</button>
+  </div>
+  <textarea id="cfg" spellcheck="false" placeholder="正在读取配置文件…"></textarea>
+  <div class="tip">必填：<b>network_code</b>（组网编号）、<b>server</b>（服务端，可写多个）。多服务端时必须填固定 <b>ip</b>。保存后自动重启组网。</div>
+</div>
+
+<div class="mask" id="mask">
+  <div class="modal">
+    <h3 id="mTitle"></h3>
+    <div class="body" id="mBody"></div>
+    <div class="foot" id="mFoot"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+var TOKEN = "__TOKEN__";
+var PORT  = "__PORT__";
+if (!TOKEN || TOKEN.indexOf("__") === 0) {
+  TOKEN = new URLSearchParams(location.search).get("token") || "";
+}
+var API = location.protocol + "//" + location.hostname + ":" + PORT + "/api";
+var FILE = "config.toml";
+function el(id) { return document.getElementById(id); }
+var toastTimer = null;
+
+function toast(msg, ms) {
+  var t = el("toast"); t.textContent = msg; t.classList.add("on");
+  clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove("on"); }, ms || 2800);
+}
+var netWarned = false;
+function showNetHint() {
+  var b = el("netbar");
+  if (!b) return;
+  b.style.display = "block";
+  b.innerHTML = "⚠ 连不上 VNT2 服务（" + location.hostname + ":" + PORT + "）。常见原因：DSM 防火墙未放行 "
+    + PORT + " 端口，或套件服务没启动。<br>处理：控制面板 → 安全性 → 防火墙 → 编辑规则 → 新增 → 选择应用「VNT2」"
+    + "（或自定义 TCP " + PORT + "）→ 允许。也可直接打开 <a target='_blank' href='http://" + location.hostname
+    + ":" + PORT + "/?token=" + encodeURIComponent(TOKEN) + "'>服务内置页面</a> 试试。";
+}
+function api(path, opt) {
+  opt = opt || {};
+  opt.headers = Object.assign({ "Authorization": "Bearer " + TOKEN }, opt.headers || {});
+  return fetch(API + path, opt).then(function (r) { return r.json(); })
+    .catch(function (e) { if (!netWarned) { netWarned = true; showNetHint(); } throw e; });
+}
+function apiJson(path, body) {
+  return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) {
+    return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c];
+  });
+}
+function setStatus(st) {
+  var map = { running: ["运行中", "ok"], starting: ["启动中", "ok"], stopping: ["停止中", "dim"], stopped: ["已停止", "bad"] };
+  var m = map[st] || [st || "未知", "dim"];
+  el("st").textContent = m[0]; el("st").className = m[1];
+  el("btnStop").disabled = (st !== "running");
+  el("btnStart").disabled = (st === "running" || st === "starting");
+}
+function refreshStatus() {
+  api("/start/status?file_name=" + encodeURIComponent(FILE)).then(function (r) {
+    if (r.code !== 0) { setStatus(""); return null; }
+    setStatus(r.data.status);
+    return api("/info?file_name=" + encodeURIComponent(FILE));
+  }).then(function (r) {
+    if (!r || r.code !== 0) return;
+    var d = r.data, s = [];
+    if (d.ip) s.push("虚拟IP " + d.ip + (d.prefix_len ? "/" + d.prefix_len : ""));
+    s.push("在线 " + (d.online_client_num || 0) + " / 直连 " + (d.direct_client_num || 0));
+    if (d.nat_type) s.push("NAT " + d.nat_type);
+    if (d.network_code) s.push("组网 " + d.network_code);
+    el("stx").textContent = s.join(" ｜ ");
+  }).catch(function () { setStatus(""); });
+}
+function loadConfig() {
+  api("/config?file_name=" + encodeURIComponent(FILE)).then(function (r) {
+    if (r.code === 0) el("cfg").value = r.data;
+    else el("cfg").placeholder = "读取配置失败：" + r.msg;
+  });
+}
+function openModal(title, html, buttons, keep) {
+  el("mTitle").textContent = title;
+  el("mBody").innerHTML = html;
+  var foot = el("mFoot"); foot.innerHTML = "";
+  (buttons || []).forEach(function (b) {
+    var btn = document.createElement("button");
+    btn.textContent = b.text; btn.className = b.cls || "";
+    btn.onclick = b.onClick || closeModal;
+    foot.appendChild(btn);
+  });
+  el("mask").classList.add("on");
+  return keep ? foot : null;
+}
+function closeModal() { el("mask").classList.remove("on"); }
+el("mask").addEventListener("click", function (e) { if (e.target === el("mask")) closeModal(); });
+
+function showInfo() {
+  api("/info?file_name=" + encodeURIComponent(FILE)).then(function (r) {
+    if (r.code !== 0) return openModal("本机信息", "<pre>" + esc(r.msg) + "</pre>", [{ text: "关闭", cls: "b-log" }]);
+    var d = r.data, L = [];
+    L.push("--- 服务器连接 ---");
+    (d.server_info || []).forEach(function (s) {
+      L.push("  " + s.server + "  " + (s.connected ? "（已连接" + (s.server_rtt != null ? " " + s.server_rtt + "ms" : "") + "）" : "（未连接）"));
+    });
+    L.push("");
+    L.push("设备名称:        " + (d.name || ""));
+    L.push("设备ID:          " + (d.device_id || ""));
+    L.push("程序版本:        " + (d.version || ""));
+    L.push("组网编号:        " + (d.network_code || ""));
+    L.push("虚拟IP:          " + (d.ip || "") + (d.prefix_len ? "/" + d.prefix_len : ""));
+    L.push("MTU:             " + (d.mtu == null ? "" : d.mtu));
+    L.push("压缩:            " + (d.compress ? "开启" : "关闭") + "    FEC: " + (d.fec ? "开启" : "关闭"));
+    L.push("设备总数:        " + ((d.online_client_num || 0) + (d.offline_client_num || 0)));
+    L.push("在线设备:        " + (d.online_client_num || 0));
+    L.push("直连设备:        " + (d.direct_client_num || 0));
+    L.push("NAT类型:         " + (d.nat_type || ""));
+    L.push("IPv6地址:        " + (d.public_ipv6 || "无"));
+    L.push("外网IPv4:        " + ((d.public_ipv4s || []).slice(0, 3).join(", ") || ""));
+    openModal("VNT2 本机信息", "<pre>" + esc(L.join("\n")) + "</pre>", [{ text: "关闭", cls: "b-log" }]);
+  });
+}
+
+function fmtTime(t) {
+  if (!t) return "";
+  var ms = t > 1e12 ? t : t * 1000, d = new Date(ms);
+  if (isNaN(d.getTime())) return "";
+  function p(n) { return n < 10 ? "0" + n : n; }
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " +
+         p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+}
+function showPeers() {
+  api("/peers?file_name=" + encodeURIComponent(FILE)).then(function (r) {
+    if (r.code !== 0) return openModal("设备列表", "<pre>" + esc(r.msg) + "</pre>", [{ text: "关闭", cls: "b-log" }]);
+    var list = r.data || [];
+    var rows = list.map(function (p) {
+      var route = p.route || {}, loss = p.packet_loss || {};
+      return "<tr><td>" + esc(p.ip) + "</td><td>" + esc(p.name) + "</td><td>" + esc(p.client_type) +
+        "</td><td>" + esc(p.version) + "</td><td>" + (p.online ? "在线" : "离线") +
+        "</td><td>" + (route.addr ? "直连" : "") +
+        "</td><td>" + (route.rtt == null ? "" : route.rtt) +
+        "</td><td>" + (loss.loss_rate == null ? "" : (loss.loss_rate * 100).toFixed(1) + "%") +
+        "</td><td>" + fmtTime(p.last_connected_time) + "</td></tr>";
+    }).join("");
+    var html = rows
+      ? "<table><tr><th>IP</th><th>设备名称</th><th>Type</th><th>Version</th><th>在线</th><th>直连</th><th>RTT</th><th>Loss</th><th>最后连接</th></tr>" + rows + "</table>"
+      : "<pre>暂无设备。若一直为空，请看「运行日志」确认注册是否成功。</pre>";
+    openModal("设备列表（" + list.length + "）", html, [{ text: "关闭", cls: "b-log" }]);
+  });
+}
+
+function showRoutes() {
+  api("/routes?file_name=" + encodeURIComponent(FILE)).then(function (r) {
+    if (r.code !== 0) return openModal("路由信息", "<pre>" + esc(r.msg) + "</pre>", [{ text: "关闭", cls: "b-log" }]);
+    var rows = "";
+    (r.data || []).forEach(function (item) {
+      (item.routes || []).forEach(function (rt) {
+        rows += "<tr><td>" + esc(item.ip) + "</td><td>" + esc(rt.protocol) + "</td><td>" + (rt.metric == null ? "" : rt.metric) +
+          "</td><td>" + esc(rt.addr) + "</td><td>" + (rt.rtt == null ? "" : rt.rtt) +
+          "</td><td>" + (rt.loss_rate == null ? "" : rt.loss_rate) + "</td></tr>";
+      });
+    });
+    var html = rows
+      ? "<table><tr><th>目标 IP</th><th>协议</th><th>metric</th><th>地址</th><th>RTT</th><th>Loss</th></tr>" + rows + "</table>"
+      : "<pre>暂无路由信息（还没有和其他节点建立直连/转发路径）</pre>";
+    openModal("路由信息", html, [{ text: "关闭", cls: "b-log" }]);
+  });
+}
+
+var logText = "";
+function showLogs() {
+  api("/instance/logs?file_name=" + encodeURIComponent(FILE)).then(function (r) {
+    if (r.code !== 0) { logText = ""; }
+    else {
+      logText = (r.data || []).map(function (x) { return x.time + " " + x.level + " " + x.message; }).join("\n");
+    }
+    var html = "<pre id='logPre' style='max-height:56vh'>" + esc(logText || "暂无日志") + "</pre>";
+    openModal("VNT2 运行日志", html, []);
+    var pre = el("logPre"); if (pre) pre.scrollTop = pre.scrollHeight;
+    var foot = el("mFoot");
+    function mk(text, cls, fn) {
+      var b = document.createElement("button");
+      b.textContent = text; b.className = cls; b.onclick = fn; foot.appendChild(b);
+    }
+    mk("刷新", "b-log", showLogs);
+    mk("全部复制", "b-peer", function () {
+      if (navigator.clipboard) navigator.clipboard.writeText(logText);
+      toast("日志已复制");
+    });
+    mk("下载日志", "b-start", function () {
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([logText], { type: "text/plain" }));
+      a.download = "vnt2-" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "") + ".log";
+      a.click();
+    });
+    mk("关闭", "b-info", closeModal);
+  });
+}
+
+el("btnStop").onclick = function () {
+  this.disabled = true; toast("正在停止…");
+  apiJson("/stop", { file_name: FILE }).then(function (r) {
+    toast(r.code === 0 ? "已停止" : "停止失败：" + r.msg); refreshStatus();
+  });
+};
+el("btnStart").onclick = function () {
+  this.disabled = true; toast("正在启动…");
+  apiJson("/start", { file_name: FILE }).then(function (r) {
+    toast(r.code === 0 ? "已启动" : "启动失败：" + r.msg);
+    setTimeout(refreshStatus, 1500);
+  });
+};
+el("btnSave").onclick = function () {
+  var text = el("cfg").value;
+  if (!text.trim()) return toast("配置内容为空");
+  this.disabled = true; toast("保存中…");
+  api("/config", { method: "POST", headers: { "Content-Type": "application/json" },
+                   body: JSON.stringify({ file_name: FILE, config: text }) }).then(function (r) {
+    el("btnSave").disabled = false;
+    if (r.code !== 0) return toast("保存失败：" + r.msg, 6000);
+    toast("已保存，正在重启组网…");
+    setTimeout(refreshStatus, 2500);
+  });
+};
+el("btnInfo").onclick = showInfo;
+el("btnPeer").onclick = showPeers;
+el("btnRoute").onclick = showRoutes;
+el("btnLog").onclick = showLogs;
+
+if (!TOKEN) {
+  openModal("需要访问令牌",
+    "<pre>请从 DSM 桌面图标进入，或访问：\nhttp://NAS地址:" + PORT + "/?token=令牌\n\n令牌在 /var/packages/vnt2/var/web_token</pre>",
+    [{ text: "关闭", cls: "b-log" }]);
+} else {
+  loadConfig(); refreshStatus(); setInterval(refreshStatus, 5000);
+}
+</script>
+</body>
+</html>
