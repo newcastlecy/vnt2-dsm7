@@ -26,7 +26,7 @@ set -eu
 
 PKG_NAME="vnt2"
 PKG_VERS="2.0.13"
-PKG_REV="24"
+PKG_REV="25"
 PKG_ARCH="apollolake"
 PKG_TCVERS="dsm7"
 PKG_OS_MIN_VER="7.0-40000"
@@ -85,7 +85,7 @@ install -m 755 "${ROOT}/src/files/vnt2-fix.sh"  "${STAGE}/bin/vnt2-fix.sh"
 install -m 755 "${ROOT}/src/files/vnt2-diag.sh" "${STAGE}/bin/vnt2-diag.sh"
 install -m 644 "${ROOT}/src/files/README.txt"   "${STAGE}/share/README.txt"
 install -m 644 "${ROOT}/src/files/config.toml"  "${STAGE}/share/config.toml"
-install -m 644 "${ROOT}/src/files/LICENSE"      "${STAGE}/share/LICENSE"
+install -m 644 "${ROOT}/LICENSE"      "${STAGE}/share/LICENSE"
 install -m 600 "${ROOT}/src/files/config.toml"  "${STAGE}/var/config.toml"
 install -m 644 "${ROOT}/src/ui/index.html"      "${STAGE}/share/ui_index.html"
 
@@ -129,7 +129,7 @@ done
 install -m 644 "${ROOT}/src/conf/privilege"      "${SPKROOT}/conf/privilege"
 install -m 644 "${ROOT}/src/conf/resource"       "${SPKROOT}/conf/resource"
 install -m 644 "${ROOT}/src/wizard/install_uifile" "${SPKROOT}/WIZARD_UIFILES/install_uifile"
-install -m 644 "${ROOT}/src/files/LICENSE"       "${SPKROOT}/LICENSE"
+install -m 644 "${ROOT}/LICENSE"       "${SPKROOT}/LICENSE"
 
 # 5. INFO --------------------------------------------------------------------
 msg "生成 INFO"

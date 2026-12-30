@@ -24,7 +24,7 @@ A Synology DSM 7 package (.spk) that wraps the VNT2 client, exposing a DSM deskt
 
 ## 安装
 
-1. 套件中心 → 手动安装 → 选择 `vnt2_apollolake-dsm7_2.0.13-24.spk`
+1. 套件中心 → 手动安装 → 选择 `vnt2_apollolake-dsm7_2.0.13-25.spk`
 2. 按向导填写组网信息（多服务端时必须填固定虚拟 IP，这是 vnt2 的硬性要求）
 3. **首次安装后需要一次 root 授权**（DSM 7 不允许套件以 root 身份安装，创建 tun 网卡需要 `CAP_NET_ADMIN`）：
 
