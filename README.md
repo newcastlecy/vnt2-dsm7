@@ -6,7 +6,7 @@ A Synology DSM 7 package (.spk) that wraps the VNT2 client, exposing a DSM deskt
 
 ## 特性
 
-- 桌面应用入口：DSM 内部窗口内嵌配置页面（状态 / 停止 / 启动 / 本机信息 / 设备列表 / 路由信息 / 运行日志 / 配置文件编辑）
+- 桌面应用入口：DSM 内部窗口内嵌配置页面（状态 / 运行时长 / 停止 / 启动 / 重启 / 本机信息 / 设备列表 / 路由信息 / 运行日志 / 配置文件编辑）
 - 安装向导：组网编号、多服务端（逗号分隔，支持 `tcp://` `quic://` `wss://`）、密码、虚拟 IP、MTU、STUN、点对网、压缩
 - 单进程：`vnt2_web` 同时提供 Web UI/API（`:19090`）与隧道
 - 配置升级安全：从旧版本升级时自动迁移 `var/config.toml` → `var/vnt_config/config.toml`，不会被默认模板覆盖

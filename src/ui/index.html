@@ -18,6 +18,7 @@
   button:disabled{opacity:.45;cursor:not-allowed;transform:none}
   .b-stop{background:#e04b4b}.b-start{background:#22a06b}.b-info{background:#f5a524}
   .b-peer{background:#3aa6e0}.b-route{background:#e79a4b}.b-log{background:#2f8f83}
+  .b-restart{background:#7c6cf0}
   .b-save{background:linear-gradient(90deg,#f5736b,#f7b64b);padding:10px 20px;font-size:14px}
   h2{margin:0 0 14px;font-size:24px}
   .row{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
@@ -49,10 +50,11 @@
 
 <div class="card">
   <h1>VNT2 客户端</h1>
-  <div class="status">状态：<span id="st" class="dim">读取中…</span> <span id="stx" class="dim"></span></div>
+  <div class="status">状态：<span id="st" class="dim">读取中…</span> <span id="stime" class="dim"></span> <span id="stx" class="dim"></span></div>
   <div class="btns">
     <button class="b-stop" id="btnStop">停止</button>
     <button class="b-start" id="btnStart">启动</button>
+    <button class="b-restart" id="btnRestart">重启</button>
     <button class="b-info" id="btnInfo">本机信息</button>
     <button class="b-peer" id="btnPeer">设备列表</button>
     <button class="b-route" id="btnRoute">路由信息</button>
@@ -117,12 +119,39 @@ function esc(s) {
     return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c];
   });
 }
+var RUN_KEY = "vnt2_run_start";
+var runStart = null;
+function fmtUptime(ms) {
+  if (ms == null || ms < 0) return "";
+  var s = Math.floor(ms / 1000);
+  var d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600),
+      m = Math.floor(s % 3600 / 60), sec = s % 60;
+  function p(n) { return n < 10 ? "0" + n : "" + n; }
+  var t = p(h) + ":" + p(m) + ":" + p(sec);
+  return d > 0 ? d + "天 " + t : t;
+}
+function tickUptime() {
+  var t = el("stime"); if (!t) return;
+  if (runStart == null) { t.textContent = ""; return; }
+  t.textContent = "｜ 运行时长 " + fmtUptime(Date.now() - runStart);
+}
 function setStatus(st) {
   var map = { running: ["运行中", "ok"], starting: ["启动中", "ok"], stopping: ["停止中", "dim"], stopped: ["已停止", "bad"] };
   var m = map[st] || [st || "未知", "dim"];
   el("st").textContent = m[0]; el("st").className = m[1];
   el("btnStop").disabled = (st !== "running");
   el("btnStart").disabled = (st === "running" || st === "starting");
+  el("btnRestart").disabled = !(st === "running" || st === "starting");
+  if (st === "running") {
+    if (runStart == null) {
+      var saved = parseInt(localStorage.getItem(RUN_KEY) || "", 10);
+      runStart = (saved && saved > 0) ? saved : Date.now();
+      localStorage.setItem(RUN_KEY, String(runStart));
+    }
+  } else {
+    runStart = null; localStorage.removeItem(RUN_KEY);
+  }
+  tickUptime();
 }
 function refreshStatus() {
   api("/start/status?file_name=" + encodeURIComponent(FILE)).then(function (r) {
@@ -276,6 +305,15 @@ el("btnStart").onclick = function () {
     setTimeout(refreshStatus, 1500);
   });
 };
+el("btnRestart").onclick = function () {
+  var self = this;
+  if (!confirm("确定要重启 VNT2 组网吗？")) return;
+  self.disabled = true; toast("正在重启…");
+  apiJson("/restart", { file_name: FILE }).then(function (r) {
+    toast(r.code === 0 ? "重启指令已下发" : "重启失败：" + r.msg);
+    setTimeout(refreshStatus, 2500);
+  }).catch(function () { toast("重启请求失败", 3000); });
+};
 el("btnSave").onclick = function () {
   var text = el("cfg").value;
   if (!text.trim()) return toast("配置内容为空");
@@ -298,7 +336,8 @@ if (!TOKEN) {
     "<pre>请从 DSM 桌面图标进入，或访问：\nhttp://NAS地址:" + PORT + "/?token=令牌\n\n令牌在 /var/packages/vnt2/var/web_token</pre>",
     [{ text: "关闭", cls: "b-log" }]);
 } else {
-  loadConfig(); refreshStatus(); setInterval(refreshStatus, 5000);
+  loadConfig(); refreshStatus();
+  setInterval(refreshStatus, 5000); setInterval(tickUptime, 1000);
 }
 </script>
 </body>

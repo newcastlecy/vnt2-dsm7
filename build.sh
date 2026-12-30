@@ -26,7 +26,7 @@ set -eu
 
 PKG_NAME="vnt2"
 PKG_VERS="2.0.13"
-PKG_REV="21"
+PKG_REV="23"
 PKG_ARCH="apollolake"
 PKG_TCVERS="dsm7"
 PKG_OS_MIN_VER="7.0-40000"
