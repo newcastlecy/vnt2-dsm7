@@ -25,7 +25,7 @@ Ext.define('SYNO.SDS.VNT2.Main', {
                         items: [
                                 new Ext.BoxComponent({
                                         height: '100%',
-                                        html: '<iframe title="VNT2" src="/webman/3rdparty/vnt2/index.html" frameborder="0" width="100%" height="100%" style="display:block"></iframe>'
+                                        html: '<iframe title="VNT2" src="/webman/3rdparty/vnt2/index.html?v=24" frameborder="0" width="100%" height="100%" style="display:block"></iframe>'
                                 })
                         ]
                 }, cfg);
