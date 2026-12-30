@@ -3,7 +3,7 @@
   "step_title": "一、组网（VNT2 支持多个服务端）",
   "items": [
    {
-    "desc": "组网编号相当于旧版客户端的 token：要互通的设备必须填同一个编号，例如 <code>new3dp2026g0</code>。"
+    "desc": "组网编号相当于旧版客户端的 token：要互通的设备必须填同一个编号，例如 <code>my-network-code</code>。"
    },
    {
     "type": "textfield",
@@ -12,7 +12,7 @@
       "key": "wizard_network_code",
       "desc": "组网编号（network_code / 旧称 token）",
       "defaultValue": "",
-      "emptyText": "new3dp2026g0",
+      "emptyText": "my-network-code",
       "width": "400",
       "validator": {
        "allowBlank": false,
