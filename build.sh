@@ -26,7 +26,7 @@ set -eu
 
 PKG_NAME="vnt2"
 PKG_VERS="2.0.13"
-PKG_REV="26"
+PKG_REV="27"
 PKG_ARCH="apollolake"
 PKG_TCVERS="dsm7"
 PKG_OS_MIN_VER="7.0-40000"
@@ -149,7 +149,7 @@ helpurl="https://github.com/vnt-dev/vnt"
 displayname="${DISPLAY_NAME}"
 dsmappname="SYNO.SDS.VNT2.Instance"
 dsmuidir="ui"
-changelog="基于 vnt2 ${PKG_VERS} x86_64 静态二进制打包，DSM 7 apollolake（DS218+ 等 Intel 机型）适配，向导配置组网编号/服务端/密码；含运行时长显示、重启按钮，并修复重启后运行时长未重新计时的问题。"
+changelog="基于 vnt2 ${PKG_VERS} x86_64 静态二进制打包，DSM 7 apollolake（DS218+ 等 Intel 机型）适配，向导配置组网编号/服务端/密码；含重启按钮；运行时长以后端进程本次运行起点为准实时计算，重启后正确重新计时。"
 checksum="${CHECKSUM}"
 EOF
 

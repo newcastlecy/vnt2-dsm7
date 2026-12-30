@@ -119,7 +119,6 @@ function esc(s) {
     return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c];
   });
 }
-var RUN_KEY = "vnt2_run_start";
 var runStart = null;
 var lastStatus = "";
 function fmtUptime(ms) {
@@ -136,7 +135,7 @@ function tickUptime() {
   if (runStart == null) { t.textContent = ""; return; }
   t.textContent = "｜ 运行时长 " + fmtUptime(Date.now() - runStart);
 }
-function setStatus(st) {
+function setStatus(st, sinceSecs) {
   var map = { running: ["运行中", "ok"], starting: ["启动中", "ok"], stopping: ["停止中", "dim"], stopped: ["已停止", "bad"] };
   var m = map[st] || [st || "未知", "dim"];
   el("st").textContent = m[0]; el("st").className = m[1];
@@ -144,16 +143,11 @@ function setStatus(st) {
   el("btnStart").disabled = (st === "running" || st === "starting");
   el("btnRestart").disabled = !(st === "running" || st === "starting");
   if (st === "running") {
-    // 从非运行状态恢复（启动 / 重启后重新就绪）时，运行时长重新开始；
-    // 仅页面刚打开且本地有留存锚点时，才沿用旧锚点。
-    var recovered = (lastStatus !== "running");
-    if (recovered || runStart == null) {
-      var saved = recovered ? 0 : parseInt(localStorage.getItem(RUN_KEY) || "", 10);
-      runStart = (saved && saved > 0) ? saved : Date.now();
-      localStorage.setItem(RUN_KEY, String(runStart));
-    }
+    // 运行起点以后端回报的进程进入 Running 时刻为准；旧后端未回传时兜底用当前时间。
+    if (sinceSecs && sinceSecs > 0) runStart = sinceSecs * 1000;
+    else if (runStart == null) runStart = Date.now();
   } else {
-    runStart = null; localStorage.removeItem(RUN_KEY);
+    runStart = null;
   }
   lastStatus = st || "";
   tickUptime();
@@ -161,7 +155,7 @@ function setStatus(st) {
 function refreshStatus() {
   api("/start/status?file_name=" + encodeURIComponent(FILE)).then(function (r) {
     if (r.code !== 0) { setStatus(""); return null; }
-    setStatus(r.data.status);
+    setStatus(r.data.status, r.data.running_since);
     return api("/info?file_name=" + encodeURIComponent(FILE));
   }).then(function (r) {
     if (!r || r.code !== 0) return;
@@ -316,8 +310,8 @@ el("btnRestart").onclick = function () {
   self.disabled = true; toast("正在重启…");
   apiJson("/restart", { file_name: FILE }).then(function (r) {
     toast(r.code === 0 ? "重启指令已下发" : "重启失败：" + r.msg);
-    // 重启后运行时长重新计时：清掉旧锚点，待状态回到运行中重新起算
-    runStart = null; lastStatus = ""; localStorage.removeItem(RUN_KEY); tickUptime();
+    // 重启后清旧锚点，待状态回到运行中由后端回报新的运行起点
+    runStart = null; lastStatus = ""; tickUptime();
     setTimeout(refreshStatus, 2500);
   }).catch(function () { toast("重启请求失败", 3000); });
 };
