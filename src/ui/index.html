@@ -121,6 +121,7 @@ function esc(s) {
 }
 var RUN_KEY = "vnt2_run_start";
 var runStart = null;
+var lastStatus = "";
 function fmtUptime(ms) {
   if (ms == null || ms < 0) return "";
   var s = Math.floor(ms / 1000);
@@ -143,14 +144,18 @@ function setStatus(st) {
   el("btnStart").disabled = (st === "running" || st === "starting");
   el("btnRestart").disabled = !(st === "running" || st === "starting");
   if (st === "running") {
-    if (runStart == null) {
-      var saved = parseInt(localStorage.getItem(RUN_KEY) || "", 10);
+    // 从非运行状态恢复（启动 / 重启后重新就绪）时，运行时长重新开始；
+    // 仅页面刚打开且本地有留存锚点时，才沿用旧锚点。
+    var recovered = (lastStatus !== "running");
+    if (recovered || runStart == null) {
+      var saved = recovered ? 0 : parseInt(localStorage.getItem(RUN_KEY) || "", 10);
       runStart = (saved && saved > 0) ? saved : Date.now();
       localStorage.setItem(RUN_KEY, String(runStart));
     }
   } else {
     runStart = null; localStorage.removeItem(RUN_KEY);
   }
+  lastStatus = st || "";
   tickUptime();
 }
 function refreshStatus() {
@@ -311,6 +316,8 @@ el("btnRestart").onclick = function () {
   self.disabled = true; toast("正在重启…");
   apiJson("/restart", { file_name: FILE }).then(function (r) {
     toast(r.code === 0 ? "重启指令已下发" : "重启失败：" + r.msg);
+    // 重启后运行时长重新计时：清掉旧锚点，待状态回到运行中重新起算
+    runStart = null; lastStatus = ""; localStorage.removeItem(RUN_KEY); tickUptime();
     setTimeout(refreshStatus, 2500);
   }).catch(function () { toast("重启请求失败", 3000); });
 };
